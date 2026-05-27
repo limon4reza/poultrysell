@@ -1,0 +1,510 @@
+import { useEffect, useMemo, useState } from "react";
+import { BatchEntry } from "./components/BatchEntry";
+import { BatchHistory } from "./components/BatchHistory";
+import { BottomNav } from "./components/BottomNav";
+import { ConfirmDialog } from "./components/ConfirmDialog";
+import { DashboardStats } from "./components/DashboardStats";
+import { Header } from "./components/Header";
+import { LastBatchPreview } from "./components/LastBatchPreview";
+import { MobileAppPanel } from "./components/MobileAppPanel";
+import { ProfitCalculator } from "./components/ProfitCalculator";
+import { ReportPanel } from "./components/ReportPanel";
+import { SalesHistoryPanel } from "./components/SalesHistoryPanel";
+import { SettingsPanel } from "./components/SettingsPanel";
+import { SmartScalePanel } from "./components/SmartScalePanel";
+import { Toast } from "./components/Toast";
+import { useInstallPrompt } from "./hooks/useInstallPrompt";
+import { useLocalStorage } from "./hooks/useLocalStorage";
+import { useNetworkStatus } from "./hooks/useNetworkStatus";
+import { createTranslator } from "./i18n";
+import {
+  BATCH_SIZE,
+  buildSummary,
+  getNextBatchId,
+  getScaleWeight,
+  isSameWeight,
+  normalizeBatches,
+  roundWeight,
+  toNumber,
+} from "./utils/calculations";
+import { exportReportToPdf } from "./utils/report";
+import { buildShareText, shareReportSummary } from "./utils/shareReport";
+import { calculateProfit, DEFAULT_PROFIT_INPUTS } from "./utils/profit";
+import { createSyncItem, DEFAULT_SYNC_SETTINGS, getPendingSyncCount, syncOutbox as syncPendingOutbox } from "./utils/sync";
+
+const DEFAULT_SESSION = {
+  flockName: "",
+  buyerName: "",
+  totalChickens: 500,
+  pricePerKg: 180,
+  finalDeductionWeight: 0,
+  rejectedPcs: 0,
+  currency: "BDT",
+  smartScaleMode: false,
+};
+
+function playSuccessTone() {
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContext) return;
+
+  const context = new AudioContext();
+  const oscillator = context.createOscillator();
+  const gain = context.createGain();
+
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(720, context.currentTime);
+  oscillator.frequency.exponentialRampToValueAtTime(980, context.currentTime + 0.12);
+  gain.gain.setValueAtTime(0.001, context.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.08, context.currentTime + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.16);
+  oscillator.connect(gain);
+  gain.connect(context.destination);
+  oscillator.start();
+  oscillator.stop(context.currentTime + 0.18);
+}
+
+export default function App() {
+  const [theme, setTheme] = useLocalStorage("poultry-theme", "light");
+  const [language, setLanguage] = useLocalStorage("poultry-language", "bn");
+  const [session, setSession] = useLocalStorage("poultry-session", DEFAULT_SESSION);
+  const [batches, setBatches] = useLocalStorage("poultry-batches", []);
+  const [salesHistory, setSalesHistory] = useLocalStorage("poultry-sales-history", []);
+  const [profitInputs, setProfitInputs] = useLocalStorage("poultry-profit-inputs", DEFAULT_PROFIT_INPUTS);
+  const [syncSettings, setSyncSettings] = useLocalStorage("poultry-sync-settings", DEFAULT_SYNC_SETTINGS);
+  const [syncOutbox, setSyncOutbox] = useLocalStorage("poultry-sync-outbox", []);
+  const [weightInput, setWeightInput] = useState("");
+  const [pcsInput, setPcsInput] = useState(String(BATCH_SIZE));
+  const [cooldown, setCooldown] = useState(0);
+  const [notice, setNotice] = useState(null);
+  const [activeView, setActiveView] = useState("sell");
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [successPulse, setSuccessPulse] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const isOnline = useNetworkStatus();
+  const installPrompt = useInstallPrompt();
+
+  const t = useMemo(() => createTranslator(language), [language]);
+  const summary = useMemo(() => buildSummary(batches, session), [batches, session]);
+  const pendingSyncCount = useMemo(() => getPendingSyncCount(syncOutbox), [syncOutbox]);
+  const syncedCount = useMemo(
+    () => (Array.isArray(syncOutbox) ? syncOutbox.filter((item) => item.status === "synced").length : 0),
+    [syncOutbox]
+  );
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
+
+  useEffect(() => {
+    if (theme === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    if (cooldown === 0) return undefined;
+
+    const timer = window.setInterval(() => {
+      setCooldown((current) => Math.max(current - 1, 0));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+
+    const timer = window.setTimeout(() => setNotice(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!isOnline || !syncSettings.autoSync || !syncSettings.endpoint || pendingSyncCount === 0 || isSyncing) {
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    async function runAutoSync() {
+      setIsSyncing(true);
+      const result = await syncPendingOutbox(syncOutbox, syncSettings.endpoint);
+
+      if (!cancelled) {
+        setSyncOutbox(result.items);
+        if (result.synced > 0) showNotice("success", t("syncComplete", { count: result.synced }));
+      }
+
+      if (!cancelled) setIsSyncing(false);
+    }
+
+    runAutoSync();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline, syncSettings.autoSync, syncSettings.endpoint, pendingSyncCount]);
+
+  function showNotice(type, message) {
+    setNotice({ type, message });
+  }
+
+  function handleSubmit(event) {
+    event.preventDefault();
+
+    const weight = roundWeight(weightInput);
+    const pcs = Math.trunc(toNumber(pcsInput));
+
+    if (!weight || weight <= 0) {
+      showNotice("error", t("enterValidWeight"));
+      return;
+    }
+
+    if (!pcs || pcs < 1 || pcs > BATCH_SIZE) {
+      showNotice("error", t("chickenCountRange"));
+      return;
+    }
+
+    if (summary.remainingChickens !== null && pcs > summary.remainingChickens) {
+      showNotice("error", t("reducePcs", { remaining: summary.remainingChickens }));
+      return;
+    }
+
+    if (cooldown > 0) {
+      showNotice("warning", t("addLocked", { seconds: cooldown }));
+      return;
+    }
+
+    const previousBatch = batches.at(-1);
+    const duplicateWeight = Boolean(previousBatch && isSameWeight(weight, getScaleWeight(previousBatch)));
+    const nextRunningWeight = roundWeight(summary.batchTotalWeight + weight);
+    const nextRunningPcs = summary.batchTotalPcs + pcs;
+    const nextBatch = {
+      id: getNextBatchId(batches),
+      time: new Date().toISOString(),
+      weight,
+      pcs,
+      runningTotalWeight: nextRunningWeight,
+      runningTotalPcs: nextRunningPcs,
+    };
+
+    setBatches((current) => [...current, nextBatch]);
+    setWeightInput("");
+    setPcsInput(String(BATCH_SIZE));
+    setCooldown(3);
+    setSuccessPulse(true);
+    window.setTimeout(() => setSuccessPulse(false), 760);
+    playSuccessTone();
+    showNotice(
+      duplicateWeight ? "warning" : "success",
+      duplicateWeight ? t("sameWeightSaved") : t("batchSaved")
+    );
+  }
+
+  function confirmText(type) {
+    const texts = {
+      removeLast: {
+        title: t("confirmRemoveLastTitle"),
+        message: t("confirmRemoveLastMessage"),
+        confirmLabel: t("confirmRemoveLastButton"),
+        cancelLabel: t("cancel"),
+      },
+      newSale: {
+        title: t("confirmNewSaleTitle"),
+        message: batches.length > 0 ? t("confirmNewSaleMessage") : t("confirmNewEmptySaleMessage"),
+        confirmLabel: t("confirmNewSaleButton"),
+        cancelLabel: t("cancel"),
+      },
+    };
+
+    return texts[type];
+  }
+
+  function archiveCurrentSale() {
+    if (batches.length === 0) return false;
+
+    const archivedBatches = normalizeBatches(batches);
+    const closedAt = new Date().toISOString();
+    const saleSummary = buildSummary(archivedBatches, session);
+    const archivedSale = {
+      id: `S${Date.now()}`,
+      closedAt,
+      session: { ...session },
+      batches: archivedBatches,
+      summary: saleSummary,
+      profitInputs: { ...DEFAULT_PROFIT_INPUTS, ...profitInputs },
+      profitResult: calculateProfit(saleSummary, profitInputs),
+      reportText: buildShareText({ batches: archivedBatches, session, summary: saleSummary, t }),
+    };
+
+    setSalesHistory((current) => [archivedSale, ...(Array.isArray(current) ? current : [])]);
+    setSyncOutbox((current) => [createSyncItem(archivedSale), ...(Array.isArray(current) ? current : [])]);
+    return true;
+  }
+
+  function performRemoveLast() {
+    if (batches.length === 0) return;
+
+    setBatches((current) => normalizeBatches(current.slice(0, -1)));
+    showNotice("info", t("lastBatchRemoved"));
+  }
+
+  function handleRemoveLast() {
+    if (batches.length === 0) return;
+    setConfirmAction({ type: "removeLast", ...confirmText("removeLast") });
+  }
+
+  function handleResetScale() {
+    setWeightInput("");
+    showNotice("info", t("scaleCleared"));
+  }
+
+  function handleLoadDemo(mockSession, mockBatches) {
+    const localizedSession =
+      language === "bn"
+        ? {
+            ...mockSession,
+            flockName: "সকাল শেড A",
+            buyerName: "লোকাল বাজার ক্রেতা",
+          }
+        : mockSession;
+
+    setSession(localizedSession);
+    setBatches(normalizeBatches(mockBatches));
+    setWeightInput("");
+    setPcsInput(String(BATCH_SIZE));
+    showNotice("success", t("demoLoaded"));
+  }
+
+  function performClearSession() {
+    const archived = archiveCurrentSale();
+
+    setSession(DEFAULT_SESSION);
+    setBatches([]);
+    setWeightInput("");
+    setPcsInput(String(BATCH_SIZE));
+    setProfitInputs(DEFAULT_PROFIT_INPUTS);
+    setCooldown(0);
+    showNotice(archived ? "success" : "info", archived ? t("saleQueuedOnline") : t("newSaleStarted"));
+  }
+
+  function handleClearSession() {
+    setConfirmAction({ type: "newSale", ...confirmText("newSale") });
+  }
+
+  function handleConfirmAction() {
+    if (confirmAction?.type === "removeLast") {
+      performRemoveLast();
+    }
+
+    if (confirmAction?.type === "newSale") {
+      performClearSession();
+      setActiveView("sell");
+    }
+
+    setConfirmAction(null);
+  }
+
+  function handleExport() {
+    const result = exportReportToPdf({ batches, session, summary, t, language });
+    showNotice(result.ok ? "success" : "warning", result.message);
+  }
+
+  async function handleShare() {
+    const result = await shareReportSummary({ batches, session, summary, t });
+    showNotice(result.ok ? "success" : "info", result.message);
+  }
+
+  function handleExportSavedSale(sale) {
+    const saleBatches = Array.isArray(sale.batches) ? sale.batches : [];
+    const saleSession = sale.session || DEFAULT_SESSION;
+    const saleSummary = sale.summary || buildSummary(saleBatches, saleSession);
+    const result = exportReportToPdf({
+      batches: saleBatches,
+      session: saleSession,
+      summary: saleSummary,
+      t,
+      language,
+    });
+
+    showNotice(result.ok ? "success" : "warning", result.message);
+  }
+
+  async function handleShareSavedSale(sale) {
+    const saleBatches = Array.isArray(sale.batches) ? sale.batches : [];
+    const saleSession = sale.session || DEFAULT_SESSION;
+    const saleSummary = sale.summary || buildSummary(saleBatches, saleSession);
+    const result = await shareReportSummary({
+      batches: saleBatches,
+      session: saleSession,
+      summary: saleSummary,
+      t,
+    });
+
+    showNotice(result.ok ? "success" : "info", result.message);
+  }
+
+  async function handleSyncNow() {
+    if (!syncSettings.endpoint) {
+      showNotice("warning", t("syncEndpointMissing"));
+      return;
+    }
+
+    if (pendingSyncCount === 0) {
+      showNotice("success", t("allSynced", { count: syncedCount }));
+      return;
+    }
+
+    setIsSyncing(true);
+    const result = await syncPendingOutbox(syncOutbox, syncSettings.endpoint);
+    setSyncOutbox(result.items);
+    setIsSyncing(false);
+
+    if (result.synced > 0 && result.failed === 0) {
+      showNotice("success", t("syncComplete", { count: result.synced }));
+      return;
+    }
+
+    showNotice("warning", t("syncFailed", { count: result.failed }));
+  }
+
+  const batchEntry = (
+    <BatchEntry
+      weightInput={weightInput}
+      pcsInput={pcsInput}
+      onWeightInput={setWeightInput}
+      onPcsInput={setPcsInput}
+      onSubmit={handleSubmit}
+      onResetScale={handleResetScale}
+      onRemoveLast={handleRemoveLast}
+      cooldown={cooldown}
+      batches={batches}
+      remainingChickens={summary.remainingChickens}
+      t={t}
+    />
+  );
+
+  const settingsPanel = (
+    <SettingsPanel
+      session={session}
+      onSessionChange={setSession}
+      syncSettings={{ ...DEFAULT_SYNC_SETTINGS, ...syncSettings }}
+      onSyncSettingsChange={setSyncSettings}
+      onLoadDemo={handleLoadDemo}
+      onClearSession={handleClearSession}
+      t={t}
+    />
+  );
+
+  const phonePanel = (
+    <MobileAppPanel
+      canInstall={installPrompt.canInstall}
+      isInstalled={installPrompt.isInstalled}
+      isOnline={isOnline}
+      pendingSyncCount={pendingSyncCount}
+      syncedCount={syncedCount}
+      hasSyncEndpoint={Boolean(syncSettings.endpoint)}
+      isSyncing={isSyncing}
+      onInstall={installPrompt.installApp}
+      onSyncNow={handleSyncNow}
+      t={t}
+    />
+  );
+
+  const smartScalePanel = (
+    <SmartScalePanel
+      enabled={Boolean(session.smartScaleMode)}
+      endpoint={session.scaleEndpoint}
+      autoRead={Boolean(session.autoScaleRead)}
+      onWeightRead={setWeightInput}
+      t={t}
+    />
+  );
+
+  const reportPanel = <ReportPanel batches={batches} onExport={handleExport} onShare={handleShare} t={t} />;
+  const profitCalculator = (
+    <ProfitCalculator
+      summary={summary}
+      profitInputs={profitInputs}
+      onProfitChange={setProfitInputs}
+      t={t}
+    />
+  );
+  const salesHistoryPanel = (
+    <SalesHistoryPanel
+      salesHistory={salesHistory}
+      onExportSale={handleExportSavedSale}
+      onShareSale={handleShareSavedSale}
+      t={t}
+    />
+  );
+
+  return (
+    <div className={theme === "dark" ? "dark" : ""}>
+      <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+        <Header
+          session={session}
+          theme={theme}
+          language={language}
+          onLanguageChange={setLanguage}
+          onToggleTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
+          t={t}
+        />
+        <DashboardStats summary={summary} currency={t("currency")} successPulse={successPulse} t={t} />
+
+        <main className="mx-auto max-w-7xl px-3 pb-24 pt-3 sm:px-6 sm:py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] lg:gap-4 lg:px-8">
+          <div className="grid gap-4 lg:hidden">
+            {activeView === "sell" ? (
+              <>
+                {batchEntry}
+                {smartScalePanel}
+                <LastBatchPreview batches={batches} t={t} />
+              </>
+            ) : null}
+            {activeView === "history" ? (
+              <>
+                <BatchHistory batches={batches} t={t} />
+                {salesHistoryPanel}
+              </>
+            ) : null}
+            {activeView === "settings" ? (
+              <>
+                {settingsPanel}
+                {phonePanel}
+              </>
+            ) : null}
+            {activeView === "report" ? (
+              <>
+                {reportPanel}
+                {profitCalculator}
+              </>
+            ) : null}
+          </div>
+
+          <div className="hidden gap-4 lg:grid">
+            {batchEntry}
+            {smartScalePanel}
+            <BatchHistory batches={batches} t={t} />
+            {salesHistoryPanel}
+          </div>
+
+          <aside className="hidden content-start gap-4 lg:grid">
+            {settingsPanel}
+            {phonePanel}
+            {reportPanel}
+            {profitCalculator}
+          </aside>
+        </main>
+
+        <BottomNav activeView={activeView} onViewChange={setActiveView} t={t} />
+        <ConfirmDialog
+          action={confirmAction}
+          onCancel={() => setConfirmAction(null)}
+          onConfirm={handleConfirmAction}
+        />
+        <Toast notice={notice} />
+      </div>
+    </div>
+  );
+}

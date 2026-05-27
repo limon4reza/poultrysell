@@ -1,0 +1,36 @@
+$ErrorActionPreference = "Stop"
+
+$root = Split-Path -Parent $PSScriptRoot
+$androidDir = Join-Path $root "android"
+$jbr = "C:\Program Files\Android\Android Studio\jbr"
+$sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+$apkSource = Join-Path $androidDir "app\build\outputs\apk\debug\app-debug.apk"
+$apkTarget = Join-Path $root "PoultrySell-debug.apk"
+$localProperties = Join-Path $androidDir "local.properties"
+
+if (Test-Path $jbr) {
+  $env:JAVA_HOME = $jbr
+  $env:Path = "$jbr\bin;$env:Path"
+}
+
+if (Test-Path $sdk) {
+  $sdkProperty = ($sdk -replace "\\", "/") -replace "^([A-Za-z]):", '$1\:'
+  "sdk.dir=$sdkProperty" | Set-Content -Path $localProperties -Encoding ASCII
+}
+
+Push-Location $root
+try {
+  npm.cmd run build
+  npx.cmd cap sync android
+  Push-Location $androidDir
+  try {
+    .\gradlew.bat assembleDebug
+  } finally {
+    Pop-Location
+  }
+
+  Copy-Item -LiteralPath $apkSource -Destination $apkTarget -Force
+  Write-Host "APK created: $apkTarget"
+} finally {
+  Pop-Location
+}
