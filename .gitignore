@@ -18,6 +18,8 @@ dist/
 dist-ssr/
 *.local
 *.apk
+# Allow the distributable debug APK
+!PoultrySell-debug.apk
 
 # Editor / System files
 .vscode/
