@@ -118,6 +118,13 @@ export function Icon({ name, className = "h-5 w-5" }) {
         <path d="M3 18h.01" />
       </>
     ),
+    trend: (
+      <>
+        <path d="M3 17 9 11l4 4 8-8" />
+        <path d="M14 7h7v7" />
+        <path d="M3 21h18" />
+      </>
+    ),
     settings: (
       <>
         <path d="M12 15.5A3.5 3.5 0 1 0 12 8a3.5 3.5 0 0 0 0 7.5Z" />

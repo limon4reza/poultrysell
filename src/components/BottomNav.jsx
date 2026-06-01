@@ -3,6 +3,7 @@ import { Icon } from "./Icons";
 export function BottomNav({ activeView, onViewChange, t }) {
   const items = [
     { id: "sell", label: t("batchEntry"), icon: "scale" },
+    { id: "growth", label: t("growthShort"), icon: "trend" },
     { id: "history", label: t("batchHistory"), icon: "list" },
     { id: "settings", label: t("saleSetup"), icon: "settings" },
     { id: "report", label: t("reports"), icon: "download" },
@@ -10,7 +11,7 @@ export function BottomNav({ activeView, onViewChange, t }) {
 
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 py-2 shadow-soft backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 lg:hidden">
-      <div className="grid grid-cols-4 gap-1">
+      <div className="grid grid-cols-5 gap-1">
         {items.map((item) => (
           <button
             key={item.id}

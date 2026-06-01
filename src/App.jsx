@@ -3,6 +3,7 @@ import { BatchEntry } from "./components/BatchEntry";
 import { BatchHistory } from "./components/BatchHistory";
 import { BottomNav } from "./components/BottomNav";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { DailyWeightTracker } from "./components/DailyWeightTracker";
 import { DashboardStats } from "./components/DashboardStats";
 import { Header } from "./components/Header";
 import { LastBatchPreview } from "./components/LastBatchPreview";
@@ -69,6 +70,7 @@ export default function App() {
   const [session, setSession] = useLocalStorage("poultry-session", DEFAULT_SESSION);
   const [batches, setBatches] = useLocalStorage("poultry-batches", []);
   const [salesHistory, setSalesHistory] = useLocalStorage("poultry-sales-history", []);
+  const [weightRecords, setWeightRecords] = useLocalStorage("poultry-weight-records", []);
   const [profitInputs, setProfitInputs] = useLocalStorage("poultry-profit-inputs", DEFAULT_PROFIT_INPUTS);
   const [syncSettings, setSyncSettings] = useLocalStorage("poultry-sync-settings", DEFAULT_SYNC_SETTINGS);
   const [syncOutbox, setSyncOutbox] = useLocalStorage("poultry-sync-outbox", []);
@@ -423,6 +425,15 @@ export default function App() {
   );
 
   const reportPanel = <ReportPanel batches={batches} onExport={handleExport} onShare={handleShare} t={t} />;
+  const dailyWeightTracker = (
+    <DailyWeightTracker
+      records={weightRecords}
+      totalChickens={session.totalChickens}
+      onRecordsChange={setWeightRecords}
+      onNotice={showNotice}
+      t={t}
+    />
+  );
   const profitCalculator = (
     <ProfitCalculator
       summary={summary}
@@ -451,7 +462,9 @@ export default function App() {
           onToggleTheme={() => setTheme((current) => (current === "dark" ? "light" : "dark"))}
           t={t}
         />
-        <DashboardStats summary={summary} currency={t("currency")} successPulse={successPulse} t={t} />
+        <div className={activeView === "sell" ? "block" : "hidden lg:block"}>
+          <DashboardStats summary={summary} currency={t("currency")} successPulse={successPulse} t={t} />
+        </div>
 
         <main className="mx-auto max-w-7xl px-3 pb-24 pt-3 sm:px-6 sm:py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] lg:gap-4 lg:px-8">
           <div className="grid gap-4 lg:hidden">
@@ -462,6 +475,7 @@ export default function App() {
                 <LastBatchPreview batches={batches} t={t} />
               </>
             ) : null}
+            {activeView === "growth" ? dailyWeightTracker : null}
             {activeView === "history" ? (
               <>
                 <BatchHistory batches={batches} t={t} />
@@ -485,6 +499,7 @@ export default function App() {
           <div className="hidden gap-4 lg:grid">
             {batchEntry}
             {smartScalePanel}
+            {dailyWeightTracker}
             <BatchHistory batches={batches} t={t} />
             {salesHistoryPanel}
           </div>
