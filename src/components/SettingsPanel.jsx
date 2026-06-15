@@ -129,15 +129,10 @@ export function SettingsPanel({ session, onSessionChange, syncSettings, onSyncSe
       </div>
 
       <div className="mt-5 grid gap-4 border-t border-slate-100 pt-5 dark:border-slate-800">
-        <label className="block">
-          <span className="field-label">{t("onlineSyncEndpoint")}</span>
-          <input
-            className="field-input mt-2 text-sm"
-            value={syncSettings.endpoint}
-            onChange={(event) => updateSyncField("endpoint", event.target.value)}
-            placeholder="https://example.com/api/poultry-sales"
-          />
-        </label>
+        <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
+          <Icon name="cloud" className="h-4 w-4 text-farm-leaf" />
+          {t("firebaseCloudSync")}
+        </div>
 
         <label className="inline-flex min-h-12 items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 text-sm font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200">
           <input

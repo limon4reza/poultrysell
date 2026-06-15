@@ -35,6 +35,39 @@ function getFeedNeedKg(fromDay, toDay, birdCount) {
   return (feedPerBirdGram * Math.max(Number(birdCount) || 0, 0)) / 1000;
 }
 
+function interpolateStandardBy(field, value) {
+  const target = Number(value);
+  if (!Number.isFinite(target) || target <= 0) return null;
+
+  const rows = [...BROILER_PERFORMANCE_STANDARD]
+    .filter((row) => Number.isFinite(Number(row[field])))
+    .sort((a, b) => Number(a[field]) - Number(b[field]));
+
+  if (!rows.length) return null;
+  if (target <= Number(rows[0][field])) return rows[0];
+  if (target >= Number(rows.at(-1)[field])) return rows.at(-1);
+
+  const upperIndex = rows.findIndex((row) => Number(row[field]) >= target);
+  const lower = rows[Math.max(upperIndex - 1, 0)];
+  const upper = rows[upperIndex];
+  const span = Number(upper[field]) - Number(lower[field]);
+  const ratio = span === 0 ? 0 : (target - Number(lower[field])) / span;
+
+  return {
+    day: Number(lower.day) + (Number(upper.day) - Number(lower.day)) * ratio,
+    bodyWeight: Number(lower.bodyWeight) + (Number(upper.bodyWeight) - Number(lower.bodyWeight)) * ratio,
+    feedIntake: Number(lower.feedIntake) + (Number(upper.feedIntake) - Number(lower.feedIntake)) * ratio,
+    fcr: Number(lower.fcr) + (Number(upper.fcr) - Number(lower.fcr)) * ratio,
+    adg: Number(lower.adg) + (Number(upper.adg) - Number(lower.adg)) * ratio,
+    cumulativeDepletion:
+      Number(lower.cumulativeDepletion) + (Number(upper.cumulativeDepletion) - Number(lower.cumulativeDepletion)) * ratio,
+  };
+}
+
+function formatDayValue(value) {
+  return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
 function getStatus(diffPercent) {
   if (diffPercent >= 5) return { key: "weightAbove", tone: "blue" };
   if (diffPercent >= -3) return { key: "weightOnTrack", tone: "green" };
@@ -153,9 +186,12 @@ export function DailyWeightTracker({ records, totalChickens, onRecordsChange, on
   const feedUsedBags = Math.max(Number(feedUsedBagInput) || 0, 0);
   const feedUsedKg = feedUsedBags * FEED_BAG_KG;
   const actualFeedPerBird = birdCount > 0 && feedUsedKg > 0 ? Math.round((feedUsedKg * 1000) / birdCount) : 0;
-  const feedDiff = actualFeedPerBird > 0 ? Math.round(actualFeedPerBird - standard.feedIntake) : 0;
-  const feedDiffPercent = actualFeedPerBird > 0 && standard.feedIntake > 0 ? (feedDiff / standard.feedIntake) * 100 : 0;
-  const feedStatus = getFeedStatus(actualFeedPerBird, standard.feedIntake);
+  const bodyWeightStandard = actualWeight > 0 ? interpolateStandardBy("bodyWeight", actualWeight) || standard : standard;
+  const feedBasedStandard = actualFeedPerBird > 0 ? interpolateStandardBy("feedIntake", actualFeedPerBird) : null;
+  const standardFeedForWeight = bodyWeightStandard?.feedIntake || standard.feedIntake;
+  const feedDiff = actualFeedPerBird > 0 ? Math.round(actualFeedPerBird - standardFeedForWeight) : 0;
+  const feedDiffPercent = actualFeedPerBird > 0 && standardFeedForWeight > 0 ? (feedDiff / standardFeedForWeight) * 100 : 0;
+  const feedStatus = getFeedStatus(actualFeedPerBird, standardFeedForWeight);
   const actualFcr = actualWeight > 0 && actualFeedPerBird > 0 ? actualFeedPerBird / actualWeight : 0;
   const recommendedRow =
     BROILER_PERFORMANCE_STANDARD.find((row) => row.day >= baseDay && predictWeight(row.day, baseDay, baseWeight) >= targetWeight) ||
@@ -194,8 +230,11 @@ export function DailyWeightTracker({ records, totalChickens, onRecordsChange, on
       feedDifferencePercent: Math.round(feedDiffPercent * 10) / 10,
       feedStatusKey: feedStatus.key,
       actualFcr: Math.round(actualFcr * 1000) / 1000,
-      standardFeedIntake: standard.feedIntake,
-      standardFcr: standard.fcr,
+      standardFeedIntake: Math.round(standardFeedForWeight),
+      standardFeedDay: Math.round((bodyWeightStandard?.day || day) * 10) / 10,
+      feedBasedWeight: feedBasedStandard ? Math.round(feedBasedStandard.bodyWeight) : 0,
+      feedBasedDay: feedBasedStandard ? Math.round(feedBasedStandard.day * 10) / 10 : 0,
+      standardFcr: bodyWeightStandard?.fcr || standard.fcr,
       standardWeight: standard.bodyWeight,
       difference: diff,
       differencePercent: Math.round(diffPercent * 10) / 10,
@@ -293,8 +332,8 @@ export function DailyWeightTracker({ records, totalChickens, onRecordsChange, on
           />
           <MobileCompareRow
             title={t("actualFeedPerBird")}
-            standardLabel={t("standardFeed")}
-            standardValue={formatGram(standard.feedIntake)}
+            standardLabel={t("standardFeedByWeight")}
+            standardValue={`${formatGram(standardFeedForWeight)} / ${t("day")} ${formatDayValue(bodyWeightStandard?.day || day)}`}
             actualLabel={t("actualFeedPerBird")}
             actualValue={actualFeedPerBird > 0 ? formatGram(actualFeedPerBird) : "-"}
             diffValue={{
@@ -306,10 +345,14 @@ export function DailyWeightTracker({ records, totalChickens, onRecordsChange, on
           />
         </div>
 
-        <div className="mt-2 grid grid-cols-3 gap-2">
+        <div className="mt-2 grid grid-cols-2 gap-2">
           <MobileInfoChip label={t("targetFcr")} value={standard.fcr || "-"} />
           <MobileInfoChip label={t("actualFcr")} value={actualFcr > 0 ? actualFcr.toFixed(3) : "-"} />
           <MobileInfoChip label={t("targetAdg")} value={formatGram(standard.adg)} />
+          <MobileInfoChip
+            label={t("feedBasedWeight")}
+            value={feedBasedStandard ? `${formatGram(feedBasedStandard.bodyWeight)} / ${t("day")} ${formatDayValue(feedBasedStandard.day)}` : "-"}
+          />
         </div>
 
         <details className="mt-3 rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
@@ -445,7 +488,11 @@ export function DailyWeightTracker({ records, totalChickens, onRecordsChange, on
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-        <ResultCard label={t("standardFeed")} value={formatGram(standard.feedIntake)} tone="blue" />
+        <ResultCard
+          label={t("standardFeedByWeight")}
+          value={`${formatGram(standardFeedForWeight)} (${t("day")} ${formatDayValue(bodyWeightStandard?.day || day)})`}
+          tone="blue"
+        />
         <ResultCard label={t("actualFeedPerBird")} value={actualFeedPerBird > 0 ? formatGram(actualFeedPerBird) : "-"} tone="slate" />
         <ResultCard
           label={t("feedDifference")}
@@ -453,6 +500,12 @@ export function DailyWeightTracker({ records, totalChickens, onRecordsChange, on
           tone={feedStatus.tone}
         />
         <ResultCard label={t("feedStatus")} value={actualFeedPerBird > 0 ? t(feedStatus.key) : t("notSet")} tone={feedStatus.tone} />
+        <ResultCard
+          label={t("feedBasedWeight")}
+          value={feedBasedStandard ? `${formatGram(feedBasedStandard.bodyWeight)} (${t("day")} ${formatDayValue(feedBasedStandard.day)})` : "-"}
+          tone="blue"
+        />
+        <ResultCard label={t("feedUsedTotal")} value={`${feedUsedBags.toFixed(1)} ${t("bag")}`} tone="slate" />
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-2.5 text-xs font-bold text-slate-700 dark:bg-slate-950 dark:text-slate-200 sm:p-3 sm:text-sm">

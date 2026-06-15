@@ -46,7 +46,7 @@ export function MobileAppPanel({
         type="button"
         className="secondary-button mt-4 w-full"
         onClick={onSyncNow}
-        disabled={!hasSyncEndpoint || pendingSyncCount === 0 || isSyncing}
+        disabled={!hasSyncEndpoint || !isOnline || isSyncing}
       >
         <Icon name="cloud" />
         {isSyncing ? t("syncingNow") : t("syncNow")}

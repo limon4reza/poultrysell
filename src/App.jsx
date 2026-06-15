@@ -31,7 +31,13 @@ import {
 import { exportReportToPdf } from "./utils/report";
 import { buildShareText, shareReportSummary } from "./utils/shareReport";
 import { calculateProfit, DEFAULT_PROFIT_INPUTS } from "./utils/profit";
-import { createSyncItem, DEFAULT_SYNC_SETTINGS, getPendingSyncCount, syncOutbox as syncPendingOutbox } from "./utils/sync";
+import {
+  createSyncItem,
+  DEFAULT_SYNC_SETTINGS,
+  getPendingSyncCount,
+  syncCurrentBackup,
+  syncOutbox as syncPendingOutbox,
+} from "./utils/sync";
 
 const DEFAULT_SESSION = {
   flockName: "",
@@ -82,6 +88,7 @@ export default function App() {
   const [confirmAction, setConfirmAction] = useState(null);
   const [successPulse, setSuccessPulse] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [lastBackupSignature, setLastBackupSignature] = useState("");
   const isOnline = useNetworkStatus();
   const installPrompt = useInstallPrompt();
 
@@ -92,6 +99,19 @@ export default function App() {
     () => (Array.isArray(syncOutbox) ? syncOutbox.filter((item) => item.status === "synced").length : 0),
     [syncOutbox]
   );
+  const cloudBackupPayload = useMemo(
+    () => ({
+      schemaVersion: 1,
+      session,
+      batches,
+      salesHistory,
+      weightRecords,
+      profitInputs,
+      summary,
+    }),
+    [session, batches, salesHistory, weightRecords, profitInputs, summary]
+  );
+  const backupSignature = useMemo(() => JSON.stringify(cloudBackupPayload), [cloudBackupPayload]);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -123,30 +143,43 @@ export default function App() {
   }, [notice]);
 
   useEffect(() => {
-    if (!isOnline || !syncSettings.autoSync || !syncSettings.endpoint || pendingSyncCount === 0 || isSyncing) {
+    if (!isOnline || !syncSettings.autoSync || isSyncing) {
       return undefined;
     }
 
-    let cancelled = false;
-
-    async function runAutoSync() {
-      setIsSyncing(true);
-      const result = await syncPendingOutbox(syncOutbox, syncSettings.endpoint);
-
-      if (!cancelled) {
-        setSyncOutbox(result.items);
-        if (result.synced > 0) showNotice("success", t("syncComplete", { count: result.synced }));
-      }
-
-      if (!cancelled) setIsSyncing(false);
+    if (pendingSyncCount === 0 && backupSignature === lastBackupSignature) {
+      return undefined;
     }
 
-    runAutoSync();
+    let syncStarted = false;
+    const timer = window.setTimeout(() => {
+      async function runAutoSync() {
+        syncStarted = true;
+        setIsSyncing(true);
+
+        try {
+          const outboxResult = pendingSyncCount > 0 ? await syncPendingOutbox(syncOutbox) : { items: syncOutbox, synced: 0, failed: 0 };
+          await syncCurrentBackup(cloudBackupPayload);
+
+          setSyncOutbox(outboxResult.items);
+          setLastBackupSignature(backupSignature);
+          if (outboxResult.synced > 0) showNotice("success", t("syncComplete", { count: outboxResult.synced }));
+        } catch (error) {
+          if (pendingSyncCount > 0) {
+            showNotice("warning", t("syncFailed", { count: pendingSyncCount }));
+          }
+        } finally {
+          setIsSyncing(false);
+        }
+      }
+
+      runAutoSync();
+    }, 3000);
 
     return () => {
-      cancelled = true;
+      if (!syncStarted) window.clearTimeout(timer);
     };
-  }, [isOnline, syncSettings.autoSync, syncSettings.endpoint, pendingSyncCount]);
+  }, [isOnline, syncSettings.autoSync, pendingSyncCount, backupSignature, lastBackupSignature, isSyncing, cloudBackupPayload, syncOutbox, t]);
 
   function showNotice(type, message) {
     setNotice({ type, message });
@@ -348,27 +381,25 @@ export default function App() {
   }
 
   async function handleSyncNow() {
-    if (!syncSettings.endpoint) {
-      showNotice("warning", t("syncEndpointMissing"));
-      return;
-    }
-
-    if (pendingSyncCount === 0) {
-      showNotice("success", t("allSynced", { count: syncedCount }));
-      return;
-    }
-
     setIsSyncing(true);
-    const result = await syncPendingOutbox(syncOutbox, syncSettings.endpoint);
-    setSyncOutbox(result.items);
-    setIsSyncing(false);
 
-    if (result.synced > 0 && result.failed === 0) {
-      showNotice("success", t("syncComplete", { count: result.synced }));
-      return;
+    try {
+      const result = pendingSyncCount > 0 ? await syncPendingOutbox(syncOutbox) : { items: syncOutbox, synced: 0, failed: 0 };
+      await syncCurrentBackup(cloudBackupPayload);
+      setSyncOutbox(result.items);
+      setLastBackupSignature(backupSignature);
+      setIsSyncing(false);
+
+      if (result.failed > 0) {
+        showNotice("warning", t("syncFailed", { count: result.failed }));
+        return;
+      }
+
+      showNotice("success", result.synced > 0 ? t("syncComplete", { count: result.synced }) : t("allSynced", { count: syncedCount }));
+    } catch (error) {
+      setIsSyncing(false);
+      showNotice("warning", t("syncFailed", { count: Math.max(pendingSyncCount, 1) }));
     }
-
-    showNotice("warning", t("syncFailed", { count: result.failed }));
   }
 
   const batchEntry = (
@@ -406,7 +437,7 @@ export default function App() {
       isOnline={isOnline}
       pendingSyncCount={pendingSyncCount}
       syncedCount={syncedCount}
-      hasSyncEndpoint={Boolean(syncSettings.endpoint)}
+      hasSyncEndpoint={true}
       isSyncing={isSyncing}
       onInstall={installPrompt.installApp}
       onSyncNow={handleSyncNow}
