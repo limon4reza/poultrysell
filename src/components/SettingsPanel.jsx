@@ -1,4 +1,5 @@
 import { MOCK_BATCHES, MOCK_SESSION } from "../data/mockData";
+import { DEFAULT_BATCH_PCS, MAX_BATCH_PCS } from "../utils/calculations";
 import { sanitizeDecimalInput, sanitizeIntegerInput } from "../utils/inputSanitizers";
 import { DEFAULT_SCALE_ENDPOINT } from "../utils/smartScale";
 import { Icon } from "./Icons";
@@ -16,6 +17,11 @@ export function SettingsPanel({ session, onSessionChange, syncSettings, onSyncSe
       ...(current || {}),
       [field]: value,
     }));
+  }
+
+  function updateDefaultBatchPcs(value) {
+    const sanitized = sanitizeIntegerInput(value);
+    updateField("defaultBatchPcs", sanitized ? String(Math.min(Number(sanitized), MAX_BATCH_PCS)) : "");
   }
 
   return (
@@ -53,13 +59,13 @@ export function SettingsPanel({ session, onSessionChange, syncSettings, onSyncSe
         </label>
 
         <label className="block">
-          <span className="field-label">{t("startingChickens")}</span>
+          <span className="field-label">{t("defaultPcsPerWeight")}</span>
           <input
             className="field-input mt-2"
             type="text"
             inputMode="numeric"
-            value={session.totalChickens}
-            onChange={(event) => updateField("totalChickens", Number(sanitizeIntegerInput(event.target.value)))}
+            value={session.defaultBatchPcs ?? DEFAULT_BATCH_PCS}
+            onChange={(event) => updateDefaultBatchPcs(event.target.value)}
           />
         </label>
 
@@ -69,8 +75,8 @@ export function SettingsPanel({ session, onSessionChange, syncSettings, onSyncSe
             className="field-input mt-2"
             type="text"
             inputMode="decimal"
-            value={session.pricePerKg}
-            onChange={(event) => updateField("pricePerKg", Number(sanitizeDecimalInput(event.target.value)))}
+            value={session.pricePerKg ?? ""}
+            onChange={(event) => updateField("pricePerKg", sanitizeDecimalInput(event.target.value))}
           />
         </label>
 
@@ -80,8 +86,8 @@ export function SettingsPanel({ session, onSessionChange, syncSettings, onSyncSe
             className="field-input mt-2"
             type="text"
             inputMode="decimal"
-            value={session.finalDeductionWeight ?? 0}
-            onChange={(event) => updateField("finalDeductionWeight", Number(sanitizeDecimalInput(event.target.value)))}
+            value={session.finalDeductionWeight ?? ""}
+            onChange={(event) => updateField("finalDeductionWeight", sanitizeDecimalInput(event.target.value))}
           />
         </label>
 

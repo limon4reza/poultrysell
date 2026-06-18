@@ -137,7 +137,6 @@ function buildReportHtml({ batches, session, summary, t, language }) {
           <div class="box"><div class="label">${t("rejectedWeight")}</div><div class="value">${formatKg(summary.finalDeductionWeight, kg)}</div></div>
           <div class="box"><div class="label">${t("finalNetWeight")}</div><div class="value">${formatKg(summary.totalWeight, kg)}</div></div>
           <div class="box"><div class="label">${t("average")}</div><div class="value">${formatAverage(summary.averageWeight, kg)}</div></div>
-          <div class="box"><div class="label">${t("remaining")}</div><div class="value">${summary.remainingChickens !== null ? `${summary.remainingChickens} ${pcs}` : "—"}</div></div>
           <div class="box"><div class="label">${t("pricePerKgReport")}</div><div class="value">${formatMoney(summary.pricePerKg, t("currency"))}</div></div>
           <div class="box"><div class="label">${t("totalAmount")}</div><div class="value">${formatMoney(summary.totalAmount, t("currency"))}</div></div>
         </div>

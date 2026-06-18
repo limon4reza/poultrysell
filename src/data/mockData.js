@@ -2,6 +2,7 @@ export const MOCK_SESSION = {
   flockName: "Morning Shed A",
   buyerName: "Local Market Buyer",
   totalChickens: 500,
+  defaultBatchPcs: 10,
   pricePerKg: 185,
   finalDeductionWeight: 1.25,
   rejectedPcs: 2,

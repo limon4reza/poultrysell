@@ -1,4 +1,6 @@
-export const BATCH_SIZE = 10;
+export const DEFAULT_BATCH_PCS = 10;
+export const MAX_BATCH_PCS = 999;
+export const BATCH_SIZE = DEFAULT_BATCH_PCS;
 
 export function toNumber(value, fallback = 0) {
   const parsed = Number(value);

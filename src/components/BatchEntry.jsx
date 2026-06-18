@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { BATCH_SIZE, getScaleWeight, isSameWeight, roundWeight, toNumber } from "../utils/calculations";
+import { getScaleWeight, isSameWeight, roundWeight, toNumber } from "../utils/calculations";
 import { formatKg } from "../utils/formatters";
 import { sanitizeDecimalInput, sanitizeIntegerInput } from "../utils/inputSanitizers";
 import { Icon } from "./Icons";
@@ -15,6 +15,8 @@ export function BatchEntry({
   cooldown,
   batches,
   remainingChickens,
+  defaultBatchPcs,
+  maxBatchPcs,
   t,
 }) {
   const weightInputRef = useRef(null);
@@ -48,10 +50,10 @@ export function BatchEntry({
   const duplicateWeight = Boolean(
     weightInput && previousBatch && isSameWeight(parsedWeight, getScaleWeight(previousBatch))
   );
-  const validPcs = pcs >= 1 && pcs <= BATCH_SIZE;
+  const validPcs = pcs >= 1 && pcs <= maxBatchPcs;
   const hasEnoughStock = validPcs && (remainingChickens === null || remainingChickens >= pcs);
   const canSubmit = Number(weightInput) > 0 && validPcs && cooldown === 0 && hasEnoughStock;
-  const isPartialBatch = validPcs && pcs < BATCH_SIZE;
+  const isCustomPcs = validPcs && pcs !== defaultBatchPcs;
 
   return (
     <section className="surface p-3 sm:p-5">
@@ -62,7 +64,7 @@ export function BatchEntry({
         </div>
         <div className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-200 sm:gap-2 sm:px-3 sm:py-2 sm:text-sm">
           <Icon name="scale" className="h-4 w-4" />
-          {t("default10Pcs")}
+          {t("defaultPcsBadge", { pcs: defaultBatchPcs })}
         </div>
       </div>
 
@@ -107,7 +109,7 @@ export function BatchEntry({
             {!validPcs ? (
               <p className="flex items-center gap-2 rounded-lg bg-red-50 p-2 text-xs font-bold text-red-700 dark:bg-red-950/40 dark:text-red-200 sm:text-sm">
                 <Icon name="alert" className="h-4 w-4" />
-                {t("invalidPcs")}
+                {t("invalidPcs", { max: maxBatchPcs })}
               </p>
             ) : duplicateWeight ? (
               <p className="flex items-center gap-2 rounded-lg bg-amber-50 p-2 text-xs font-black text-amber-800 dark:bg-amber-950/40 dark:text-amber-100 sm:text-sm">
@@ -124,7 +126,7 @@ export function BatchEntry({
                 {t("nextSaveAdds", {
                   weight: formatKg(Math.max(parsedWeight, 0), kg),
                   pcs: pcs || 0,
-                  suffix: isPartialBatch ? t("partialSuffix") : ".",
+                  suffix: isCustomPcs ? t("customPcsSuffix") : ".",
                 })}
               </p>
             )}
@@ -149,4 +151,3 @@ export function BatchEntry({
     </section>
   );
 }
-

@@ -17,7 +17,7 @@ export function Toast({ notice }) {
         role={notice.type === "error" ? "alert" : "status"}
       >
         <Icon name={notice.type === "success" ? "check" : "alert"} className="mt-0.5 h-5 w-5 shrink-0" />
-        <p>{notice.message}</p>
+        <p className="whitespace-pre-line">{notice.message}</p>
       </div>
     </div>
   );

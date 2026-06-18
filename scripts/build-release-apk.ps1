@@ -21,10 +21,15 @@ if (Test-Path $sdk) {
 Push-Location $root
 try {
   npm.cmd run build
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   npx.cmd cap sync android
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   Push-Location $androidDir
   try {
     .\gradlew.bat assembleRelease
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   } finally {
     Pop-Location
   }
